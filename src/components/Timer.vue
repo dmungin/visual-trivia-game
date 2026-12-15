@@ -69,38 +69,42 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="timer" :class="{ 'time-low': timeLeft <= 10 }">
+  <div
+    class="timer"
+    :class="{ low: timeLeft <= 10 && status !== 'stopped', paused: status === 'paused' }"
+    role="timer"
+    :aria-label="`${formatTime(timeLeft)} left`"
+  >
     {{ formatTime(timeLeft) }}
   </div>
 </template>
 
 <style scoped>
 .timer {
-  font-family: 'Inter', monospace;
-  font-size: 2.5rem;
-  font-weight: 700;
-  padding: 0.5rem 1.5rem;
-  background: rgba(0, 0, 0, 0.5);
-  border-radius: var(--radius-lg);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: var(--color-text);
-  box-shadow: 0 0 15px rgba(0, 0, 0, 0.3);
-  text-shadow: 0 0 10px rgba(255, 255, 255, 0.2);
-  transition: all 0.3s ease;
+  min-width: 5ch;
+  padding: 0.1rem 0.75rem 0.15rem;
+  font-size: 3.25rem;
+  font-weight: 900;
+  font-stretch: 68%;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--text);
+  border-radius: var(--r-md);
+  transition: color 0.3s ease, background-color 0.3s ease;
 }
 
-.time-low {
-  color: #ff4444;
-  border-color: rgba(255, 68, 68, 0.3);
-  background: rgba(255, 68, 68, 0.1);
-  box-shadow: 0 0 20px rgba(255, 68, 68, 0.4);
-  text-shadow: 0 0 10px rgba(255, 68, 68, 0.5);
-  animation: pulse 1s infinite;
+.timer.paused {
+  color: var(--text-dim);
 }
 
-@keyframes pulse {
-  0% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.05); opacity: 0.8; }
-  100% { transform: scale(1); opacity: 1; }
+.timer.low {
+  color: var(--bg);
+  background: var(--danger);
+  animation: blink 1s steps(1) infinite;
+}
+
+@keyframes blink {
+  50% { background: transparent; color: var(--danger); }
 }
 </style>

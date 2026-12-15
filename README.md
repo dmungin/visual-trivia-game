@@ -7,11 +7,11 @@ A customizable, visual trivia game application built with Vue 3 and TypeScript. 
 -   **Visual Questions**: rounds consist of images (e.g., "Name this famous person").
 -   **Flexible Game Setup**:
     -   Configure number of rounds (1-20).
-    -   Set pictures per round (1-9).
+    -   Set pictures per round (1-60).
     -   Adjust time per round (in minutes).
-    -   Choose themes (Dark Mode, Christmas Theme).
+    -   Choose a theme (Classic or Christmas).
 -   **Image Curator**:
-    -   Integrated Google Custom Search to find images by name.
+    -   Find images by name using your own self-hosted [SearXNG](https://docs.searxng.org/) server, or Wikipedia/Wikimedia Commons with no setup.
     -   Local file upload support.
     -   Cache management: "Previously Found" suggestions for quick Game creation.
     -   Batch search: Enter a list of names and find images automatically.
@@ -80,30 +80,53 @@ A customizable, visual trivia game application built with Vue 3 and TypeScript. 
     npm install
     ```
 
-## Configuration
+## Image search
 
-To use the Google Image Search feature, you need to set up a Google Custom Search Engine (CSE).
+Google's Custom Search JSON API is closed to new customers and shuts down on January 1, 2027, so the app no longer uses it. Pick a source under **Image search** on the setup screen:
 
-1.  Create a Project in the [Google Cloud Console](https://console.cloud.google.com/).
-2.  Enable the **Custom Search API**.
-3.  Create an API Key.
-4.  Set up a Search Engine ID at [cse.google.com](https://cse.google.com/cse/).
-    -   Ensure "Image search" is enabled.
-    -   Select "Search the entire web".
+| Source | Setup | Best for |
+|---|---|---|
+| **Your SearXNG server** | Self-hosted (see below) | Anything. It searches Bing, Google, Brave, Wikimedia and more. |
+| **Wikipedia** | None | Well-known people, characters and places. |
 
-5.  **Environment Variables (Local Development)**:
-    Create a `.env` file in the root directory (copy from `example.env` if available) and add:
+Both are free. Your choice is saved in the browser's local storage.
 
-    ```env
-    VITE_GOOGLE_API_KEY=your_api_key_here
-    VITE_GOOGLE_SEARCH_ENGINE_ID=your_search_engine_id_here
-    ```
+### Setting up SearXNG (for example on Unraid)
 
-6.  **UI Setup (Deployed App)**:
-    - Click the **Gear Icon (⚙️)** on the main "Game Setup" screen.
-    - Enter your API Key and Search Engine ID.
-    - These values are saved to your browser's **Local Storage** and will persist across visits.
-    - *Note: If keys are missing, the Gear icon will pulsate to remind you.*
+1. Install **SearXNG** from Community Apps, or run the official image:
+   ```bash
+   docker run -d --name searxng -p 8080:8080 \
+     -v /mnt/user/appdata/searxng:/etc/searxng \
+     docker.io/searxng/searxng:latest
+   ```
+2. Edit `settings.yml` in the config folder (`/mnt/user/appdata/searxng/settings.yml`). Make sure these keys are set:
+   ```yaml
+   use_default_settings: true
+
+   server:
+     secret_key: "change-me-to-a-long-random-string"   # openssl rand -hex 32
+     limiter: false          # fine for a server only your LAN can reach
+     default_http_headers:
+       Access-Control-Allow-Origin: "*"   # lets the app call SearXNG from the browser
+
+   search:
+     safe_search: 1
+     formats:
+       - html
+       - json                # the app needs JSON results
+   ```
+3. Restart the container, then open `http://<server-ip>:8080/search?q=test&format=json`. You should see JSON, not a 403 error.
+4. In the app, open **Image search**, choose **Your SearXNG server**, enter `http://<server-ip>:8080`, and press **Test connection**.
+
+You can also set a default address for local builds in `.env`:
+
+```env
+VITE_SEARXNG_URL=http://192.168.1.10:8080
+```
+
+### HTTPS and local servers
+
+Browsers block an HTTPS page from calling a plain-HTTP server. The GitHub Pages build is served over HTTPS, so it can only use Wikipedia, or a SearXNG instance that has its own HTTPS address. To use a LAN-only SearXNG server, run the app from your local network too (`npm run dev -- --host`, or serve the `dist/` folder from any web server on your LAN).
 
 ## Usage
 
@@ -126,7 +149,7 @@ The output will be in the `dist/` directory, ready to serve.
 1.  **Setup**: Enter the number of rounds, images per round, and timer duration. Select a theme.
 2.  **Curate**:
     -   Enter names of people/items you want to include (comma-separated).
-    -   Click "Find Images" to fetch results.
+    -   Click "Find pictures" to fetch results.
     -   Select the best image for each person.
     -   Or, click "Previously Found" items to reuse cached images.
 3.  **Assign**:

@@ -2,180 +2,141 @@
 import { useRouter } from 'vue-router'
 import { useGameStore } from '../stores/game'
 import { storeToRefs } from 'pinia'
+import SaveGameForm from './SaveGameForm.vue'
 
 const router = useRouter()
 const gameStore = useGameStore()
 const { assignedRounds } = storeToRefs(gameStore)
 
-function onBackToMenu() {
+function onNewGame() {
+  gameStore.startNewGame()
   router.push('/')
-}
-
-function onPrintKey() {
-  router.push('/print-key')
 }
 </script>
 
 <template>
-  <div class="results-view">
-    <div class="results-header">
-      <h1>Game Over</h1>
-      <p>Here are the correct answers for all rounds.</p>
-      
-      <div class="action-buttons">
-        <button @click="onBackToMenu" class="secondary-btn">Back to Menu</button>
-        <button @click="onPrintKey" class="primary-btn">Print Answer Key</button>
+  <div class="results">
+    <header class="results-head">
+      <div>
+        <h1>That's the game</h1>
+        <p class="dim">Every answer, round by round. Time to tally the scores.</p>
       </div>
-    </div>
+      <div class="actions">
+        <button class="btn" @click="router.push('/print-key')">Print answer key</button>
+        <button class="btn btn-primary" @click="onNewGame">New game</button>
+      </div>
+    </header>
 
-    <div class="rounds-summary">
-      <div v-for="(roundImages, index) in assignedRounds" :key="index" class="round-block">
-        <h3>Round {{ index + 1 }}</h3>
-        <div class="image-grid">
-          <div v-for="(img, idx) in roundImages" :key="img.id" class="result-card glass-card">
-            <div class="image-wrapper">
-              <span class="img-number">{{ idx + 1 }}</span>
-              <img :src="img.url" :alt="img.name" loading="lazy" />
-            </div>
-            <div class="answer-reveal">
-              {{ img.name }}
-            </div>
+    <SaveGameForm class="results-save panel" />
+
+    <section v-for="(roundImages, index) in assignedRounds" :key="index" class="round" :aria-labelledby="`round-${index}`">
+      <h2 :id="`round-${index}`">Round {{ index + 1 }}</h2>
+      <ol class="grid">
+        <li v-for="(img, idx) in roundImages" :key="img.id" class="item">
+          <div class="item-img">
+            <img :src="img.url" alt="" loading="lazy" referrerpolicy="no-referrer" />
+            <span class="item-num">{{ idx + 1 }}</span>
           </div>
-        </div>
-      </div>
-    </div>
+          <span class="item-name">{{ img.name }}</span>
+        </li>
+      </ol>
+    </section>
   </div>
 </template>
 
 <style scoped>
-.results-view {
-  max-width: 98vw;
+.results {
+  max-width: 1600px;
   margin: 0 auto;
-  padding: 2rem;
-  text-align: center;
 }
 
-.results-header {
-  margin-bottom: 3rem;
-  background: rgba(0,0,0,0.4);
-  padding: 2rem;
-  border-radius: var(--radius-lg);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255,255,255,0.1);
-}
-
-h1 {
-  font-size: 3rem;
-  margin-bottom: 0.5rem;
-  background: var(--gradient-primary);
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.action-buttons {
+.results-head {
   display: flex;
-  justify-content: center;
+  justify-content: space-between;
+  align-items: flex-end;
   gap: 1.5rem;
-  margin-top: 2rem;
+  flex-wrap: wrap;
+  padding-bottom: 1.5rem;
+  margin-bottom: 2rem;
+  border-bottom: 1px solid var(--line);
 }
 
-button {
-  padding: 0.8rem 1.5rem;
-  border: none;
-  border-radius: 50px;
-  font-size: 1rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: transform 0.2s, box-shadow 0.2s;
+.results-head h1 {
+  font-size: clamp(2.5rem, 6vw, 4.5rem);
+  font-weight: 900;
+  font-stretch: 68%;
 }
 
-.primary-btn {
-  background: var(--gradient-primary);
-  color: white;
-  box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+.results-head p {
+  margin-top: 0.5rem;
 }
 
-.primary-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+.actions {
+  display: flex;
+  gap: 0.5rem;
 }
 
-.secondary-btn {
-  background: rgba(255,255,255,0.1);
-  color: white;
-  border: 1px solid rgba(255,255,255,0.1);
+.results-save {
+  max-width: 600px;
+  padding: 1.25rem;
+  margin-bottom: 2.5rem;
 }
 
-.secondary-btn:hover {
-  background: rgba(255,255,255,0.15);
+.round {
+  margin-bottom: 3rem;
 }
 
-.round-block {
-  margin-bottom: 4rem;
+.round h2 {
+  margin-bottom: 1rem;
 }
 
-.round-block h3 {
-  font-size: 2rem;
-  margin-bottom: 1.5rem;
-  text-align: left;
-  border-bottom: 1px solid rgba(255,255,255,0.1);
-  padding-bottom: 0.5rem;
-  color: var(--color-secondary);
-}
-
-.image-grid {
+.grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 1.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 1.25rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.result-card {
-  padding: 1rem;
+.item {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  transition: transform 0.2s;
+  gap: 0.5rem;
 }
 
-.result-card:hover {
-  transform: translateY(-5px);
-}
-
-.image-wrapper {
+.item-img {
   position: relative;
-  border-radius: var(--radius-md);
-  overflow: hidden;
   aspect-ratio: 1;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--surface);
 }
 
-.image-wrapper img {
+.item-img img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.img-number {
+.item-num {
   position: absolute;
-  top: 10px;
-  left: 10px;
-  width: 30px;
-  height: 30px;
-  background: var(--gradient-primary);
-  color: white;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: bold;
-  box-shadow: 0 2px 5px rgba(0,0,0,0.5);
+  top: 0;
+  left: 0;
+  min-width: 2rem;
+  padding: 0.05rem 0.45rem 0.1rem;
+  font-size: 1.25rem;
+  font-weight: 900;
+  font-stretch: 68%;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-bottom-right-radius: var(--r-md);
 }
 
-.answer-reveal {
-  font-size: 1.2rem;
+.item-name {
   font-weight: 600;
-  color: white;
-  background: rgba(255,255,255,0.05);
-  padding: 0.5rem;
-  border-radius: var(--radius-sm);
+  line-height: 1.3;
 }
 </style>

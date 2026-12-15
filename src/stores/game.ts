@@ -1,6 +1,24 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { GameConfig, GameState, TriviaImage, SavedGame } from '../types'
+import type { SearchConfig, SearchProvider } from '../services/ImageSearchService'
+
+function loadSearchConfig(): SearchConfig {
+    const envUrl = import.meta.env.VITE_SEARXNG_URL || ''
+    const storedProvider = localStorage.getItem('trivia_search_provider')
+    const provider: SearchProvider =
+        storedProvider === 'searxng' || storedProvider === 'wikipedia'
+            ? storedProvider
+            : envUrl ? 'searxng' : 'wikipedia'
+    return {
+        provider,
+        searxngUrl: localStorage.getItem('trivia_searxng_url') || envUrl,
+    }
+}
+
+// Google Custom Search keys from earlier versions are no longer used.
+localStorage.removeItem('trivia_api_key')
+localStorage.removeItem('trivia_search_engine_id')
 
 export const useGameStore = defineStore('game', () => {
     // Config
@@ -12,12 +30,11 @@ export const useGameStore = defineStore('game', () => {
     })
 
     const savedGames = ref<SavedGame[]>([])
+    // Name of the saved game currently loaded or last saved, so re-saving updates it.
+    const currentGameName = ref<string | null>(null)
 
-    // API Config
-    const apiConfig = ref({
-        apiKey: import.meta.env.VITE_GOOGLE_API_KEY || localStorage.getItem('trivia_api_key') || '',
-        searchEngineId: import.meta.env.VITE_GOOGLE_SEARCH_ENGINE_ID || localStorage.getItem('trivia_search_engine_id') || ''
-    })
+    // Image search source
+    const searchConfig = ref<SearchConfig>(loadSearchConfig())
 
     // State
     const state = ref<GameState>({
@@ -83,7 +100,13 @@ export const useGameStore = defineStore('game', () => {
         config.value = { ...config.value, ...newConfig }
     }
 
-    function saveGame(name: string) {
+    function findSavedIndex(name: string) {
+        const key = name.trim().toLowerCase()
+        return savedGames.value.findIndex(g => g.name.trim().toLowerCase() === key)
+    }
+
+    /** Saves the current game. A game with the same name is replaced. Returns true if it replaced one. */
+    function saveGame(name: string): boolean {
         const newSave: SavedGame = {
             name,
             config: { ...config.value },
@@ -91,8 +114,25 @@ export const useGameStore = defineStore('game', () => {
             assignedRounds: JSON.parse(JSON.stringify(assignedRounds.value)), // Deep copy
             createdAt: Date.now()
         }
-        savedGames.value.push(newSave)
+        const existing = findSavedIndex(name)
+        if (existing === -1) {
+            savedGames.value.unshift(newSave)
+        } else {
+            savedGames.value.splice(existing, 1, newSave)
+        }
+        currentGameName.value = name
         localStorage.setItem('trivia_saved_games', JSON.stringify(savedGames.value))
+        return existing !== -1
+    }
+
+    function isSaved(name: string) {
+        return findSavedIndex(name) !== -1
+    }
+
+    function startNewGame() {
+        currentGameName.value = null
+        state.value.images = []
+        assignedRounds.value = []
     }
 
     function loadSavedGames() {
@@ -110,10 +150,12 @@ export const useGameStore = defineStore('game', () => {
         config.value = { ...savedGame.config }
         state.value.images = [...savedGame.images]
         assignedRounds.value = JSON.parse(JSON.stringify(savedGame.assignedRounds))
+        currentGameName.value = savedGame.name
     }
 
     function deleteGame(index: number) {
-        savedGames.value.splice(index, 1)
+        const [removed] = savedGames.value.splice(index, 1)
+        if (removed && removed.name === currentGameName.value) currentGameName.value = null
         localStorage.setItem('trivia_saved_games', JSON.stringify(savedGames.value))
     }
 
@@ -143,10 +185,50 @@ export const useGameStore = defineStore('game', () => {
         }
     }
 
+    const nameKey = (img: TriviaImage) => img.name.trim().toLowerCase()
+
+    /**
+     * Replace the chosen images while keeping the existing round arrangement.
+     * Images are matched by answer name: a swapped picture keeps its round and
+     * position, removed names drop out, and new names fill rounds with room.
+     */
     function setImages(selectedImages: TriviaImage[]) {
-        state.value.images = [...selectedImages]
-        // Reset assignments when images change
-        assignedRounds.value = []
+        const previousIds = new Map(state.value.images.map(img => [nameKey(img), img.id]))
+        state.value.images = selectedImages.map(img => ({ ...img, id: previousIds.get(nameKey(img)) ?? img.id }))
+        reconcileRounds()
+    }
+
+    /** Bring assignedRounds in line with the current images and round count, preserving order. */
+    function reconcileRounds() {
+        if (assignedRounds.value.length === 0) return // Never arranged: Arrange rounds will lay them out.
+
+        const byName = new Map(state.value.images.map(img => [nameKey(img), img]))
+        const placed = new Set<string>()
+        const roundCount = config.value.rounds
+
+        const rounds: TriviaImage[][] = assignedRounds.value.map(round =>
+            round.flatMap(img => {
+                const key = nameKey(img)
+                const current = byName.get(key)
+                if (!current || placed.has(key)) return []
+                placed.add(key)
+                return [current]
+            }),
+        )
+
+        // Fewer rounds than before: move the extra rounds' pictures back into the pool.
+        const overflow = rounds.splice(roundCount).flat()
+        while (rounds.length < roundCount) rounds.push([])
+
+        const unplaced = [...overflow, ...state.value.images.filter(img => !placed.has(nameKey(img)))]
+        for (const img of unplaced) {
+            const target =
+                rounds.find(r => r.length < config.value.picturesPerRound) ??
+                rounds.reduce((a, b) => (b.length < a.length ? b : a))
+            target.push(img)
+        }
+
+        assignedRounds.value = rounds
     }
 
     function startGame(selectedImages: TriviaImage[]) {
@@ -205,17 +287,17 @@ export const useGameStore = defineStore('game', () => {
     // Initialize
     loadSavedGames()
 
-    function updateApiConfig(key: string, cx: string) {
-        apiConfig.value.apiKey = key
-        apiConfig.value.searchEngineId = cx
-        localStorage.setItem('trivia_api_key', key)
-        localStorage.setItem('trivia_search_engine_id', cx)
+    function updateSearchConfig(next: SearchConfig) {
+        searchConfig.value = { ...next }
+        localStorage.setItem('trivia_search_provider', next.provider)
+        localStorage.setItem('trivia_searxng_url', next.searxngUrl)
     }
 
     return {
         config,
         savedGames,
-        apiConfig,
+        currentGameName,
+        searchConfig,
         state,
         assignedRounds,
         currentRoundImages,
@@ -223,13 +305,16 @@ export const useGameStore = defineStore('game', () => {
         isValidGame,
         validationErrors,
         setConfig,
-        updateApiConfig,
+        updateSearchConfig,
         saveGame,
+        isSaved,
+        startNewGame,
         loadGame,
         deleteGame,
         initializeRounds,
         updateRoundAssignment,
         setImages,
+        reconcileRounds,
         startGame,
         startRound,
         pauseRound,
