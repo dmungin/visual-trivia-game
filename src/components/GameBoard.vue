@@ -2,9 +2,8 @@
 import { useGameStore } from '../stores/game'
 import { storeToRefs } from 'pinia'
 import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
-import Timer from './Timer.vue'
-
 import { useRouter } from 'vue-router'
+import Timer from './Timer.vue'
 
 const gameStore = useGameStore()
 const router = useRouter()
@@ -12,59 +11,72 @@ const { currentRoundImages, state, config } = storeToRefs(gameStore)
 
 const showAnswers = ref(false)
 const optimalCols = ref(4)
+const tileSize = ref(200)
+const gridRef = ref<HTMLElement | null>(null)
 
+const GAP = 12
+
+/** Pick the column count that gives the largest square tiles that still fit without scrolling. */
 function calculateOptimalGrid() {
-  if (!currentRoundImages.value.length) return
-  
-  // Approximate available space
-  // We can use window dimensions or the container if available
-  const width = window.innerWidth * 0.98 // 98vw
-  const height = window.innerHeight - 180 // Approximate header/footer
   const count = currentRoundImages.value.length
-  
+  if (!count) return
+
+  const width = gridRef.value?.clientWidth || window.innerWidth - 32
+  const height = gridRef.value?.clientHeight || window.innerHeight - 140
+
   let bestSize = 0
-  let bestCols = Math.ceil(Math.sqrt(count)) // Default square-ish start
-  
-  // Try all reasonable column counts
+  let bestCols = Math.ceil(Math.sqrt(count))
+
   for (let cols = 1; cols <= count; cols++) {
     const rows = Math.ceil(count / cols)
-    const cardWidth = (width / cols) - 16 // Account for gaps approx
-    // Aspect ratio 1:1, so height = width
-    const cardHeight = cardWidth
-    
-    // Check if it fits vertically
-    if (rows * (cardHeight + 16) <= height) {
-       // It fits, is it the biggest so far?
-       if (cardWidth > bestSize) {
-         bestSize = cardWidth
-         bestCols = cols
-       }
+    const size = Math.min((width - GAP * (cols - 1)) / cols, (height - GAP * (rows - 1)) / rows)
+    if (size > bestSize) {
+      bestSize = size
+      bestCols = cols
     }
-  }
-  
-  // Fallback: if nothing fits 'perfectly' (e.g. too many items), 
-  // try to fill width decent amount, scroll is acceptable but we try to avoid.
-  // The logic above is strictly "fit in H", which might fail for 30 items on small screen.
-  // If bestSize is still 0, allow scrolling by using the square root heuristic or a max-height fit.
-  if (bestSize === 0) {
-      // Find layout that minimizes vertical overflow or balances ratio
-      // Square root heuristic adjusted for screen aspect ratio 16:9 ~ 1.77
-      bestCols = Math.ceil(Math.sqrt(count * 1.77))
   }
 
   optimalCols.value = bestCols
+  tileSize.value = Math.floor(bestSize)
 }
 
+let resizeObserver: ResizeObserver | null = null
+
 onMounted(() => {
-  window.addEventListener('resize', calculateOptimalGrid)
+  if (!state.value.isPlaying) {
+    router.replace('/')
+    return
+  }
   calculateOptimalGrid()
+  if (gridRef.value) {
+    resizeObserver = new ResizeObserver(calculateOptimalGrid)
+    resizeObserver.observe(gridRef.value)
+  }
 })
 
-onUnmounted(() => {
-  window.removeEventListener('resize', calculateOptimalGrid)
-})
+onUnmounted(() => resizeObserver?.disconnect())
 
 watch(() => currentRoundImages.value.length, calculateOptimalGrid)
+
+const isLive = computed(() => state.value.roundStatus === 'active' || state.value.roundStatus === 'paused')
+const isPaused = computed(() => state.value.roundStatus === 'paused')
+// Pictures are hidden before a round, while paused, and after time runs out (until answers are shown).
+const isHidden = computed(() => isPaused.value || (!isLive.value && !showAnswers.value))
+const isLastRound = computed(() => state.value.currentRound >= config.value.rounds)
+const minutesLabel = computed(() => {
+  const seconds = config.value.timePerRound
+  if (seconds < 60) return `${seconds} seconds`
+  const m = seconds / 60
+  return `${m} ${m === 1 ? 'minute' : 'minutes'}`
+})
+
+const timerStatus = computed(() => {
+  switch (state.value.roundStatus) {
+    case 'active': return 'running'
+    case 'paused': return 'paused'
+    default: return 'stopped'
+  }
+})
 
 function onStartRound() {
   gameStore.startRound()
@@ -72,375 +84,279 @@ function onStartRound() {
 }
 
 function onPauseToggle() {
-    if (state.value.roundStatus === 'active') {
-        gameStore.pauseRound()
-    } else if (state.value.roundStatus === 'paused') {
-        gameStore.resumeRound()
-    }
+  if (state.value.roundStatus === 'active') gameStore.pauseRound()
+  else if (state.value.roundStatus === 'paused') gameStore.resumeRound()
 }
-
-const timerStatus = computed(() => {
-    switch (state.value.roundStatus) {
-        case 'active': return 'running'
-        case 'paused': return 'paused'
-        default: return 'stopped'
-    }
-})
 
 function onTimeout() {
   gameStore.timeoutRound()
 }
 
 function onNextRound() {
-  if (state.value.currentRound < config.value.rounds) {
-     gameStore.endRound()
-     showAnswers.value = false
+  showAnswers.value = false
+  if (!isLastRound.value) {
+    gameStore.endRound()
   } else {
-     gameStore.endGame()
-     router.push('/results')
+    gameStore.endGame()
+    router.push('/results')
+  }
+}
+
+function onExit() {
+  if (confirm('Leave this game? Progress in the current round will be lost.')) {
+    gameStore.endGame()
+    router.push('/assign')
   }
 }
 </script>
 
 <template>
-  <div class="game-board" ref="containerRef">
-    <div class="header">
-      <h2>Round {{ state.currentRound }} / {{ config.rounds }}</h2>
-      <div class="header-actions">
-          <div v-if="state.roundStatus === 'active' || state.roundStatus === 'paused'" class="header-controls">
-            <button @click="onPauseToggle" class="pause-btn">
-                {{ state.roundStatus === 'paused' ? 'Resume' : 'Pause' }}
-            </button>
-            <button @click="onTimeout" class="secondary-btn end-round-btn">
-            End Round
-            </button>
-          </div>
-        <Timer 
-            :duration="config.timePerRound" 
-            :status="timerStatus"
-            @timeout="onTimeout"
+  <div class="board">
+    <header class="board-head">
+      <div class="round-label">
+        <span class="round-word">Round</span>
+        <span class="round-num">{{ state.currentRound }}</span>
+        <span class="round-of">of {{ config.rounds }}</span>
+      </div>
+
+      <div class="head-actions">
+        <template v-if="isLive">
+          <button class="btn" @click="onPauseToggle">
+            {{ state.roundStatus === 'paused' ? 'Resume' : 'Pause' }}
+          </button>
+          <button class="btn btn-ghost" @click="onTimeout">End round</button>
+        </template>
+        <template v-else-if="state.roundStatus === 'complete'">
+          <button class="btn" @click="showAnswers = !showAnswers">
+            {{ showAnswers ? 'Hide answers' : 'Show answers' }}
+          </button>
+          <button class="btn btn-primary" @click="onNextRound">
+            {{ isLastRound ? 'Finish game' : 'Next round' }}
+          </button>
+        </template>
+        <button v-else class="btn btn-ghost" @click="onExit">Exit</button>
+
+        <Timer
+          :duration="config.timePerRound"
+          :status="timerStatus"
+          @timeout="onTimeout"
         />
       </div>
-    </div>
+    </header>
 
-    <div class="game-area">
-      <!-- Overlay for Ready/Complete states -->
-      <div v-if="state.roundStatus !== 'active' && !showAnswers" class="overlay">
-        <div v-if="state.roundStatus === 'ready'" class="overlay-content">
-          <h3>Ready?</h3>
-          <button @click="onStartRound" class="start-btn">Start Round</button>
-        </div>
-        <div v-else-if="state.roundStatus === 'complete'" class="overlay-content">
-          <h3>Round Over!</h3>
-          <p>Time's up!</p>
-        </div>
-      </div>
-
-      <div 
-        class="grid" 
-        :class="{ blurred: state.roundStatus !== 'active' && state.roundStatus !== 'paused' && !showAnswers }"
-        :style="{ '--cols': optimalCols }"
+    <div class="stage">
+      <div
+        ref="gridRef"
+        class="grid"
+        :class="{ hidden: isHidden }"
+        :style="{ '--cols': optimalCols, '--tile': tileSize + 'px', '--gap': GAP + 'px' }"
+        :aria-hidden="isHidden"
       >
-        <div 
-          v-for="(img, index) in currentRoundImages" 
-          :key="img.id" 
-          class="card"
-        >
-          <div class="image-wrapper">
-            <img :src="img.url" :alt="img.name" />
-            <div class="number-badge">{{ index + 1 }}</div>
-            <div v-if="showAnswers" class="answer-label">
-              {{ img.name }}
-            </div>
-          </div>
-        </div>
+        <figure v-for="(img, index) in currentRoundImages" :key="img.id" class="tile">
+          <img :src="img.url" :alt="showAnswers ? img.name : `Picture ${index + 1}`" referrerpolicy="no-referrer" />
+          <span class="tile-num">{{ index + 1 }}</span>
+          <figcaption v-if="showAnswers" class="tile-answer">{{ img.name }}</figcaption>
+        </figure>
       </div>
-    </div>
 
-    <div class="controls">
-
-      
-      <div v-if="state.roundStatus === 'complete'" class="control-group">
-        <button @click="showAnswers = !showAnswers" class="toggle-answers-btn">
-          {{ showAnswers ? 'Hide Answers' : 'Show Answers' }}
-        </button>
-        <button 
-          @click="onNextRound"
-        >
-          {{ state.currentRound < config.rounds ? 'Next Round' : 'Finish Game' }}
-        </button>
+      <div v-if="isHidden" class="curtain">
+        <div v-if="state.roundStatus === 'ready'" class="curtain-content">
+          <p class="curtain-kicker">{{ currentRoundImages.length }} pictures, {{ minutesLabel }}</p>
+          <h1 class="curtain-title">Round {{ state.currentRound }}</h1>
+          <button class="btn btn-primary btn-lg start-btn" @click="onStartRound">Start round</button>
+        </div>
+        <div v-else-if="isPaused" class="curtain-content">
+          <h1 class="curtain-title">Paused</h1>
+          <p class="curtain-kicker">Pictures are hidden until you resume.</p>
+          <button class="btn btn-primary btn-lg start-btn" @click="onPauseToggle">Resume</button>
+        </div>
+        <div v-else class="curtain-content">
+          <h1 class="curtain-title">Time's up</h1>
+          <p class="curtain-kicker">Pencils down. Reveal the answers when everyone's ready.</p>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.game-board {
-  max-width: 98vw;
-  margin: 0 auto;
-  padding: 0.5rem;
+.board {
+  display: flex;
+  flex-direction: column;
   height: 100vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden; /* Prevent scrolling on the main container */
+  height: 100dvh;
+  padding: 0.75rem 1rem 1rem;
+  overflow: hidden;
 }
 
-.header {
-  flex-shrink: 0; /* Header doesn't shrink */
+.board-head {
+  flex-shrink: 0;
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin-bottom: 0.5rem;
-  padding: 0.5rem 1.5rem;
-  background: rgba(0,0,0,0.3);
-  border-radius: var(--radius-lg);
-  backdrop-filter: blur(5px);
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0 0.25rem 0.75rem;
 }
 
-.header-actions {
-    display: flex;
-    align-items: center;
-    gap: 1.5rem;
+.round-label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-stretch: 72%;
+  line-height: 1;
 }
 
-.header-controls {
-    display: flex;
-    gap: 1rem;
+.round-word {
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--text-dim);
 }
 
-.header h2 {
-    font-size: 1.2rem;
-    margin: 0;
+.round-num {
+  font-size: 3rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
 }
 
-.game-area {
+.round-of {
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.head-actions .btn {
+  min-height: 2.75rem;
+}
+
+.head-actions :deep(.timer) {
+  margin-left: 0.75rem;
+}
+
+/* ---------- Stage ---------- */
+
+.stage {
   position: relative;
-  flex: 1; /* Take up all remaining space */
-  background: rgba(255,255,255,0.02);
-  border-radius: var(--radius-lg);
-  padding: 1rem;
-  transition: all 0.3s;
-  display: flex; /* Use flex to center the grid if needed */
-  flex-direction: column;
-  overflow: hidden; 
+  flex: 1;
+  min-height: 0;
 }
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(var(--cols), 1fr);
-  gap: 0.8rem;
-  width: 100%;
+  grid-template-columns: repeat(var(--cols), var(--tile));
+  grid-auto-rows: var(--tile);
+  gap: var(--gap);
   height: 100%;
-  transition: filter 0.5s ease;
-  overflow-y: auto; /* Scroll inside grid if absolutely necessary, but aiming for fit */
-  align-content: start; /* Pack items at the start */
+  align-content: center;
+  justify-content: center;
+  overflow-y: auto;
+  transition: filter 0.4s ease, opacity 0.4s ease;
 }
 
-/* Dynamic adjustment for very large counts could be handled via class, 
-   but minmax(140px, 1fr) usually fits ~30 on 1080p if height is sufficient.
-   Let's ensure the card aspect ratio is maintained but flexible. */
-
-.grid.blurred {
-  filter: blur(20px) brightness(0.7);
+.grid.hidden {
+  filter: blur(28px) saturate(0.6);
+  opacity: 0.45;
   pointer-events: none;
 }
 
-.overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  z-index: 10;
-}
-
-.overlay-content {
-  background: rgba(30, 30, 30, 0.85);
-  padding: 3rem 5rem;
-  border-radius: var(--radius-lg);
-  text-align: center;
-  box-shadow: 0 20px 50px rgba(0,0,0,0.5);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(20px);
-  animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-}
-
-@keyframes popIn {
-  from { transform: scale(0.9); opacity: 0; }
-  to { transform: scale(1); opacity: 1; }
-}
-
-.overlay-content h3 {
-  font-size: 3.5rem;
-  margin: 0 0 1rem 0;
-  background: var(--gradient-primary);
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));
-}
-
-.start-btn {
-  font-size: 1.8rem;
-  padding: 1rem 4rem;
-  background: var(--gradient-primary);
-  color: white;
-  border: none;
-  border-radius: 50px;
-  cursor: pointer;
-  box-shadow: 0 10px 20px rgba(0,0,0,0.2);
-  transition: transform 0.2s, box-shadow 0.2s;
-}
-
-.start-btn:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 15px 30px rgba(0,0,0,0.3);
-}
-
-.toggle-answers-btn {
-  background: rgba(255,255,255,0.1);
-  border: 1px solid rgba(255,255,255,0.2);
-}
-
-.toggle-answers-btn:hover {
-  background: rgba(255,255,255,0.2);
-}
-
-.answer-label {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  color: white;
-  background: rgba(0,0,0);
-  padding: 0.1rem; /* Smaller padding */
-  text-align: center;
-  font-weight: 700;
-  font-size: 0.6rem; /* Smaller font */
-  z-index: 5;
-  backdrop-filter: blur(4px);
-}
-
-.card {
+.tile {
+  container-type: inline-size;
   position: relative;
-  aspect-ratio: 1;
-  background: #1a1a1a;
+  margin: 0;
+  border-radius: var(--r-md);
   overflow: hidden;
-  box-shadow: var(--shadow-md);
-  transition: transform 0.3s ease, box-shadow 0.3s ease;
-  border: 1px solid rgba(255,255,255,0.05);
+  background: var(--surface);
 }
 
-.card:hover {
-  transform: translateY(-3px); /* Less movement */
-  box-shadow: 0 10px 20px rgba(0,0,0,0.3);
-  border-color: rgba(255,255,255,0.2);
-}
-
-.image-wrapper {
-  width: 100%;
-  height: 100%;
-  position: relative;
-}
-
-img {
+.tile img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.5s ease;
 }
 
-.card:hover img {
-  transform: scale(1.05);
-}
-
-.number-badge {
+.tile-num {
   position: absolute;
-  top: 2px; /* Closer to corner */
-  left: 2px;
-  width: 30px; /* Smaller badge */
-  height: 30px;
-  background: var(--gradient-primary);
-  color: white;
-  border-radius: 50%;
+  top: 0;
+  left: 0;
+  min-width: 1.6em;
+  padding: 0.05em 0.3em 0.08em;
+  font-size: clamp(1rem, 16cqi, 3.5rem);
+  font-weight: 900;
+  font-stretch: 68%;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-bottom-right-radius: var(--r-md);
+}
+
+.tile-answer {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 0.3em 0.5em 0.35em;
+  font-size: clamp(0.75rem, 8.5cqi, 1.75rem);
+  font-weight: 700;
+  font-stretch: 85%;
+  line-height: 1.15;
+  text-align: center;
+  color: #fff;
+  background: rgb(8 11 20 / 0.86);
+}
+
+/* ---------- Curtain ---------- */
+
+.curtain {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 5;
+}
+
+.curtain-content {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  font-size: 1rem;
-  font-weight: 800;
-  box-shadow: 0 2px 5px rgba(0,0,0,0.3);
-  z-index: 6;
-  border: 2px solid rgba(255,255,255,0.2);
-}
-
-.controls {
-  flex-shrink: 0; /* Controls don't shrink */
-  padding-top: 0.5rem;
-  min-height: auto; /* Remove fixed min-height */
-  display: flex;
-  justify-content: center;
-}
-
-.control-group {
-  display: flex;
   gap: 1rem;
-  background: rgba(0,0,0,0.4);
-  padding: 0.5rem 1.5rem; /* Compact padding */
-  border-radius: 50px;
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255,255,255,0.1);
+  text-align: center;
+  animation: rise 0.35s ease-out;
 }
 
-button {
-  padding: 0.6rem 1.5rem; /* Smaller button padding */
-  font-size: 1rem;
-  border-radius: 50px;
-  cursor: pointer;
-  font-weight: 600;
-  transition: all 0.2s;
-  color: white;
-  border: none;
+@keyframes rise {
+  from { opacity: 0; transform: translateY(12px); }
 }
 
-/* Primary Action Button Style */
-button:not(.toggle-answers-btn):not(.end-round-btn) {
-  background: var(--gradient-primary);
-  box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+.curtain-title {
+  font-size: clamp(4rem, 13vw, 11rem);
+  font-weight: 900;
+  font-stretch: 65%;
+  line-height: 0.9;
+  letter-spacing: -0.01em;
 }
 
-button:not(.toggle-answers-btn):not(.end-round-btn):hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+.curtain-kicker {
+  font-size: clamp(1rem, 2vw, 1.5rem);
+  color: var(--text-dim);
 }
 
-.end-round-btn {
-  background: rgba(255, 68, 68, 0.2);
-  border: 1px solid rgba(255, 68, 68, 0.4);
-  color: #ffaaaa;
+.start-btn {
+  margin-top: 1rem;
+  min-height: 4rem;
+  padding-inline: 2.75rem;
+  font-size: 1.5rem;
 }
 
-.end-round-btn:hover {
-  background: rgba(255, 68, 68, 0.3);
-  border-color: #ff4444;
-  color: white;
-  transform: translateY(-2px);
-  box-shadow: 0 4px 10px rgba(255, 68, 68, 0.2);
-}
 
-.pause-btn {
-    background: rgba(255, 193, 7, 0.2);
-    border: 1px solid rgba(255, 193, 7, 0.4);
-    color: #ffea00;
-}
-
-.pause-btn:hover {
-    background: rgba(255, 193, 7, 0.3);
-    border-color: #ffea00;
-    color: white;
-    transform: translateY(-2px);
-    box-shadow: 0 4px 10px rgba(255, 193, 7, 0.2);
+@media (max-width: 700px) {
+  .board-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 </style>

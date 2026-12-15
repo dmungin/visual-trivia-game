@@ -37,110 +37,155 @@ function onBack() {
 </script>
 
 <template>
-  <div class="printable-key">
-    <div class="no-print controls">
-        <button @click="onBack">← Back</button>
-        <button @click="onPrint" class="primary">Print Key</button>
+  <div class="key">
+    <div class="no-print key-bar">
+      <button class="key-btn" @click="onBack">Back</button>
+      <button class="key-btn primary" @click="onPrint">Print</button>
     </div>
 
-    <div class="print-content">
-        <h1 class="no-print">Trivia Answer Key</h1>
-        
-        <div v-for="(round, rIndex) in allRounds" :key="rIndex" class="round-block">
-            <h2>Round {{ rIndex + 1 }}</h2>
-            <ol class="answer-list">
-                <li v-for="img in round" :key="img.id">
-                    <span class="name">{{ img.name }}</span>
-                    <span class="meta" v-if="img.category">({{ img.category }})</span>
-                </li>
-            </ol>
-        </div>
+    <div class="sheet">
+      <h1>Answer key</h1>
+
+      <section v-for="(round, rIndex) in allRounds" :key="rIndex" class="round">
+        <h2>Round {{ rIndex + 1 }}</h2>
+        <ol class="answers">
+          <li v-for="(img, i) in round" :key="img.id">
+            <span class="num">{{ i + 1 }}</span>
+            <span class="name">{{ img.name }}</span>
+            <span v-if="img.category" class="meta">{{ img.category }}</span>
+          </li>
+        </ol>
+      </section>
     </div>
   </div>
 </template>
 
 <style scoped>
-.printable-key {
-    background: white;
-    color: black;
-    min-height: 100vh;
-    padding: 2rem;
-    text-align: left;
+.key {
+  min-height: 100vh;
+  padding: 2rem 1rem 4rem;
+  background: #e9e7e1;
+  color: #16181d;
+  color-scheme: light;
 }
 
-.controls {
-    margin-bottom: 2rem;
-    display: flex;
-    gap: 1rem;
-    padding: 1rem;
-    background: #f0f0f0;
-    border-radius: 8px;
+.key-bar {
+  display: flex;
+  justify-content: space-between;
+  max-width: 800px;
+  margin: 0 auto 1rem;
 }
 
-.controls button {
-    padding: 0.5rem 1rem;
-    border: 1px solid #ccc;
-    border-radius: 4px;
-    background: white;
-    color: black;
-    cursor: pointer;
+.key-btn {
+  min-height: 2.5rem;
+  padding: 0.5rem 1.1rem;
+  font: inherit;
+  font-weight: 600;
+  color: #16181d;
+  background: #fff;
+  border: 1px solid #c9c6be;
+  border-radius: 8px;
+  cursor: pointer;
 }
 
-.controls button.primary {
-    background: #2196F3;
-    color: white;
-    border: none;
+.key-btn:hover {
+  border-color: #16181d;
+}
+
+.key-btn.primary {
+  color: #fff;
+  background: #16181d;
+  border-color: #16181d;
+}
+
+.key-btn:focus-visible {
+  outline: 2px solid #16181d;
+  outline-offset: 2px;
+}
+
+.sheet {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 3rem 3.5rem;
+  background: #fff;
+  border-radius: 4px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
 }
 
 h1 {
-    text-align: center;
-    border-bottom: 2px solid black;
-    padding-bottom: 1rem;
-    margin-bottom: 2rem;
+  font-size: 2.5rem;
+  font-weight: 900;
+  font-stretch: 68%;
+  margin-bottom: 2rem;
 }
 
-.round-block {
-    margin-bottom: 2rem;
-    page-break-inside: avoid;
+.round {
+  margin-bottom: 2rem;
+  break-inside: avoid;
 }
 
 h2 {
-    font-size: 1.5rem;
-    border-bottom: 1px solid #ccc;
-    margin-bottom: 1rem;
-    padding-bottom: 0.25rem;
+  font-size: 1.35rem;
+  padding-bottom: 0.4rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 2px solid #16181d;
 }
 
-.answer-list {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 0.5rem 2rem;
-    padding-left: 1.5rem;
+.answers {
+  columns: 2;
+  column-gap: 2.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-li {
-    margin-bottom: 0.25rem;
-    font-size: 1.1rem;
+.answers li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid #e2e0da;
+  break-inside: avoid;
+}
+
+.num {
+  min-width: 1.75rem;
+  font-weight: 800;
+  font-stretch: 75%;
+  font-variant-numeric: tabular-nums;
+  color: #6b6e76;
+}
+
+.name {
+  font-size: 1.05rem;
 }
 
 .meta {
-    font-size: 0.9rem;
-    color: #666;
-    font-style: italic;
-    margin-left: 0.5rem;
+  font-size: 0.85rem;
+  color: #6b6e76;
+  font-style: italic;
 }
 
 @media print {
-    .no-print {
-        display: none;
-    }
+  .key {
+    padding: 0;
+    background: #fff;
+  }
 
-    .printable-key {
-        padding: 0;
-    }
+  .sheet {
+    max-width: none;
+    padding: 0;
+    box-shadow: none;
+  }
+}
 
-    .answer-list {
-        grid-template-columns: repeat(2, 1fr);
-    }
+@media (max-width: 600px) {
+  .sheet {
+    padding: 1.5rem;
+  }
+
+  .answers {
+    columns: 1;
+  }
 }
 </style>

@@ -4,19 +4,25 @@ import { useGameStore } from '../stores/game'
 import { storeToRefs } from 'pinia'
 import { computed, ref } from 'vue'
 import SettingsDialog from './SettingsDialog.vue'
+import NumberStepper from './NumberStepper.vue'
+import { providerLabels } from '../services/ImageSearchService'
 
 const router = useRouter()
 const gameStore = useGameStore()
-const { config, savedGames, apiConfig } = storeToRefs(gameStore)
+const { config, savedGames, searchConfig, totalImagesNeeded, currentGameName } = storeToRefs(gameStore)
 
 const showSettings = ref(false)
 
-const isMisconfigured = computed(() => !apiConfig.value.apiKey || !apiConfig.value.searchEngineId)
-
 const minutesPerRound = computed({
   get: () => config.value.timePerRound / 60,
-  set: (val: number) => config.value.timePerRound = val * 60
+  set: (val: number) => { config.value.timePerRound = Math.round(val * 60) },
 })
+
+const totalMinutes = computed(() => Math.round(minutesPerRound.value * config.value.rounds))
+const sourceLabel = computed(() => providerLabels[searchConfig.value.provider])
+const sourceNeedsSetup = computed(() => searchConfig.value.provider === 'searxng' && !searchConfig.value.searxngUrl)
+
+const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 
 function onNext() {
   router.push('/curator')
@@ -26,7 +32,7 @@ function onPlayGame(index: number) {
   const game = savedGames.value[index]
   if (game) {
     gameStore.loadGame(game)
-    router.push('/assign') // Go straight to assignment
+    router.push('/assign')
   }
 }
 
@@ -34,352 +40,305 @@ function onEditGame(index: number) {
   const game = savedGames.value[index]
   if (game) {
     gameStore.loadGame(game)
-    // Stay here, form is reactive and will update with loaded config
-    // Optionally scrolling to top or giving feedback could be nice
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 }
 
 function onDeleteGame(index: number) {
-  gameStore.deleteGame(index)
+  const game = savedGames.value[index]
+  if (game && confirm(`Delete "${game.name}"? This can't be undone.`)) {
+    gameStore.deleteGame(index)
+  }
 }
 </script>
 
 <template>
-  <div class="setup-container">
-    <div class="glass-card game-setup">
-      <div class="header-row">
-         <h2>Game Setup</h2>
-         <div class="settings-wrapper">
-            <button 
-              class="icon-btn settings-btn" 
-              :class="{ 'needs-attention': isMisconfigured }" 
-              @click="showSettings = true" 
-              title="Settings"
-            >⚙️</button>
-            <div v-if="isMisconfigured" class="tooltip">
-               Configure API Keys here!
-            </div>
-         </div>
+  <div class="setup">
+    <section class="panel new-game" aria-labelledby="new-game-title">
+      <div class="panel-head">
+        <div>
+          <h1 id="new-game-title">{{ currentGameName ? 'Edit game' : 'New game' }}</h1>
+          <p v-if="currentGameName" class="editing-note">
+            Editing "{{ currentGameName }}".
+            <button class="btn-link" @click="gameStore.startNewGame()">Start a new game instead</button>
+          </p>
+        </div>
+        <button class="btn btn-sm source-btn" :class="{ warn: sourceNeedsSetup }" @click="showSettings = true">
+          <span class="source-dot" aria-hidden="true"></span>
+          {{ sourceNeedsSetup ? 'Set up image search' : `Pictures from ${sourceLabel}` }}
+        </button>
       </div>
 
-      <SettingsDialog :is-open="showSettings" @close="showSettings = false" />
-      
-      <div class="setup-form">
-        <div class="form-group">
-          <label for="rounds">Rounds</label>
-          <div class="input-wrapper">
-             <input id="rounds" type="number" v-model="config.rounds" min="1" max="20" />
-             <span class="unit">rounds</span>
-          </div>
+      <div class="fields">
+        <div class="field">
+          <label class="field-label" for="rounds">Rounds</label>
+          <NumberStepper id="rounds" v-model="config.rounds" :min="1" :max="20" label="rounds" />
         </div>
-
-        <div class="form-group">
-          <label for="pictures">Pictures per Round</label>
-          <div class="input-wrapper">
-             <input id="pictures" type="number" v-model="config.picturesPerRound" min="1" max="9" />
-             <span class="unit">imgs</span>
-          </div>
+        <div class="field">
+          <label class="field-label" for="pictures">Pictures per round</label>
+          <NumberStepper id="pictures" v-model="config.picturesPerRound" :min="1" :max="60" label="pictures" />
         </div>
-
-        <div class="form-group">
-          <label for="timer">Time per Round</label>
-          <div class="input-wrapper">
-             <input id="timer" type="number" v-model="minutesPerRound" min="0.5" max="20" step="0.5" />
-             <span class="unit">min</span>
-          </div>
+        <div class="field">
+          <label class="field-label" for="minutes">Minutes per round</label>
+          <NumberStepper id="minutes" v-model="minutesPerRound" :min="0.5" :max="30" :step="0.5" label="minutes" />
         </div>
-
-        <div class="form-group">
-          <label for="theme">Theme</label>
-           <div class="input-wrapper">
-             <select id="theme" v-model="config.theme">
-               <option value="default">Default Dark</option>
-               <option value="christmas">🎄 Christmas</option>
-             </select>
+        <fieldset class="field theme-field">
+          <legend class="field-label">Theme</legend>
+          <div class="segmented">
+            <label :class="{ on: config.theme === 'default' }">
+              <input type="radio" name="theme" value="default" v-model="config.theme" />
+              Classic
+            </label>
+            <label :class="{ on: config.theme === 'christmas' }">
+              <input type="radio" name="theme" value="christmas" v-model="config.theme" />
+              Christmas
+            </label>
           </div>
-        </div>
+        </fieldset>
       </div>
 
-      <button class="next-btn primary-gradient" @click="onNext">Start Game Creation →</button>
-    </div>
+      <div class="summary">
+        <p>
+          You'll need <strong>{{ totalImagesNeeded }} pictures</strong>.
+          The game runs about {{ totalMinutes }} {{ totalMinutes === 1 ? 'minute' : 'minutes' }}, plus answer time.
+        </p>
+        <button class="btn btn-primary btn-lg" @click="onNext">Choose pictures</button>
+      </div>
+    </section>
 
-    <div class="saved-configs glass-card" v-if="savedGames.length > 0">
-      <h3>Saved Games</h3>
-      <div class="saved-list">
-        <div v-for="(saved, index) in savedGames" :key="index" class="saved-item">
+    <section class="panel saved" aria-labelledby="saved-title">
+      <h2 id="saved-title">Saved games</h2>
+      <p v-if="savedGames.length === 0" class="saved-empty">
+        No saved games yet. After you choose pictures, save the game from the
+        Arrange rounds step or the final screen, and it will show up here.
+      </p>
+      <ul v-else class="saved-list">
+        <li v-for="(saved, index) in savedGames" :key="saved.createdAt + saved.name" :class="{ current: saved.name === currentGameName }">
           <div class="saved-info">
-            <strong>{{ saved.name }}</strong>
-            <span class="meta">{{ saved.config.rounds }} rounds • {{ new Date(saved.createdAt).toLocaleDateString() }}</span>
+            <span class="saved-name">{{ saved.name }}</span>
+            <span class="saved-meta">
+              {{ saved.config.rounds }} {{ saved.config.rounds === 1 ? 'round' : 'rounds' }}
+              of {{ saved.config.picturesPerRound }}, saved {{ dateFormat.format(saved.createdAt) }}
+            </span>
           </div>
           <div class="saved-actions">
-            <button class="icon-btn edit" @click="onEditGame(index)" title="Edit Configuration">✎</button>
-            <button class="icon-btn play" @click="onPlayGame(index)" title="Play Now">▶</button>
-            <button class="icon-btn delete" @click="onDeleteGame(index)" title="Delete">×</button>
+            <button class="btn btn-sm btn-ghost btn-danger" @click="onDeleteGame(index)" :aria-label="`Delete ${saved.name}`">Delete</button>
+            <button class="btn btn-sm" @click="onEditGame(index)">Edit</button>
+            <button class="btn btn-sm btn-primary" @click="onPlayGame(index)">Play</button>
           </div>
-        </div>
-      </div>
-    </div>
+        </li>
+      </ul>
+    </section>
+
+    <SettingsDialog :is-open="showSettings" @close="showSettings = false" />
   </div>
 </template>
 
 <style scoped>
-.setup-container {
-  display: flex;
-  flex-direction: column;
-  gap: 3rem;
-  align-items: center;
-  max-width: 500px;
-  margin: 0 auto;
-  width: 100%;
+.setup {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 1080px;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  margin: 2rem auto;
+  align-items: start;
 }
 
-.game-setup, .saved-configs {
-  width: 100%;
-  padding: 2.5rem;
-  text-align: left;
+.panel {
+  padding: clamp(1.25rem, 3vw, 2rem);
 }
 
-.header-row {
+.panel-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 2rem;
-  position: relative;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.75rem;
 }
 
-h2 {
-  margin: 0;
-  text-align: center;
-  flex: 1;
-}
-
-.settings-wrapper {
-  position: relative;
-  width: 40px;
-  height: 40px;
-}
-
-/* .settings-btn styles moved to bottom to override .icon-btn */
-
-@keyframes pulse {
-  0% { box-shadow: 0 0 0 0 rgba(255, 152, 0, 0.7); }
-  70% { box-shadow: 0 0 0 10px rgba(255, 152, 0, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(255, 152, 0, 0); }
-}
-
-.tooltip {
-  position: absolute;
-  top: 100%;
-  right: 0; 
-  margin-top: 10px;
-  background: #ff9800;
-  color: black;
-  padding: 0.5rem 1rem;
-  border-radius: 4px;
-  font-size: 0.85rem;
-  font-weight: bold;
-  white-space: nowrap;
-  pointer-events: none;
-  animation: slideIn 0.3s ease;
-  z-index: 10;
-}
-
-.tooltip::before {
-  content: '';
-  position: absolute;
-  top: -6px;
-  right: 12px;
-  border-left: 6px solid transparent;
-  border-right: 6px solid transparent;
-  border-bottom: 6px solid #ff9800;
-}
-
-@keyframes slideIn {
-  from { opacity: 0; transform: translateY(-5px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-
-
-.setup-form {
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-label {
+.editing-note {
+  margin-top: 0.35rem;
   font-size: 0.9rem;
-  color: var(--color-text-dim);
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  color: var(--text-dim);
 }
 
-.input-wrapper {
+.source-btn {
+  color: var(--text-dim);
+}
+
+.source-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.source-btn.warn {
+  color: var(--text);
+  border-color: var(--danger);
+}
+
+.source-btn.warn .source-dot {
+  background: var(--danger);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+
+legend {
+  padding: 0;
+  margin-bottom: 0.4rem;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  height: 3.25rem;
+  padding: 0.25rem;
+  gap: 0.25rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+.segmented label {
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  font-weight: 600;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.segmented label:hover {
+  color: var(--text);
+}
+
+.segmented label.on {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.segmented label:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.summary {
   display: flex;
   align-items: center;
-  background: var(--color-surface);
-  border: 1px solid rgba(255,255,255,0.1);
-  border-radius: var(--radius-md);
-  padding: 0 1rem;
-  transition: border-color 0.2s;
-}
-
-.input-wrapper:focus-within {
-  border-color: var(--color-primary);
-}
-
-input, select {
-  flex: 1;
-  padding: 0.8rem 0;
-  font-size: 1.1rem;
-  background: transparent;
-  border: none;
-  color: white;
-  outline: none;
-}
-
-option {
-  background: #222;
-  color: white;
-}
-
-.unit {
-  color: var(--color-text-dim);
-  font-size: 0.9rem;
-}
-
-.next-btn {
-  width: 100%;
+  justify-content: space-between;
+  gap: 1.5rem;
   margin-top: 2rem;
-  padding: 1rem;
-  font-size: 1.1rem;
-  border-radius: 50px;
-  background: var(--gradient-primary);
-  border: none;
-  color: white;
-  box-shadow: 0 4px 15px rgba(124, 77, 255, 0.4);
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
 }
 
-.next-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(124, 77, 255, 0.6);
+.summary p {
+  color: var(--text-dim);
+  max-width: 32ch;
 }
 
-.saved-configs h3 {
-  font-size: 1.2rem;
-  margin-bottom: 1.5rem;
-  color: var(--color-secondary);
+.summary strong {
+  color: var(--text);
+}
+
+.saved h2 {
+  margin-bottom: 1rem;
+}
+
+.saved-empty {
+  color: var(--text-dim);
+  max-width: 42ch;
+}
+
+.saved-list li.current .saved-name::after {
+  content: ' (open now)';
+  font-weight: 400;
+  color: var(--text-dim);
 }
 
 .saved-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.8rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.saved-item {
+.saved-list li {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 1rem;
-  background: rgba(255,255,255,0.05);
-  border-radius: var(--radius-md);
-  transition: background 0.2s;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 0;
+  border-top: 1px solid var(--line);
 }
 
-.saved-item:hover {
-  background: rgba(255,255,255,0.08);
+.saved-list li:first-child {
+  border-top: none;
+  padding-top: 0.25rem;
 }
 
 .saved-info {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
-.meta {
-  font-size: 0.8rem;
-  color: var(--color-text-dim);
-  margin-top: 0.2rem;
+.saved-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.saved-meta {
+  font-size: 0.85rem;
+  color: var(--text-dim);
 }
 
 .saved-actions {
   display: flex;
-  gap: 0.5rem;
+  gap: 0.4rem;
+  flex-shrink: 0;
 }
 
-.icon-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1rem;
-  line-height: 1;
-  padding: 0 0 1px 1px; 
-  transition: all 0.2s;
-  cursor: pointer;
+@media (max-width: 860px) {
+  .setup {
+    grid-template-columns: 1fr;
+    max-width: 600px;
+  }
 }
 
-.icon-btn.edit {
-  background: rgba(255, 255, 255, 0.1);
-  color: white;
-  padding: 0 0 0 1px;
-}
+@media (max-width: 520px) {
+  .fields {
+    grid-template-columns: 1fr;
+  }
 
-.icon-btn.edit:hover {
-  background: var(--color-primary);
-}
+  .summary {
+    flex-direction: column;
+    align-items: stretch;
+  }
 
-.icon-btn.play {
-  background: var(--color-secondary);
-  color: black;
-  padding: 0 0 0 4px;
-}
-
-.icon-btn.play:hover {
-  transform: scale(1.1);
-  box-shadow: 0 0 10px rgba(3, 218, 198, 0.4);
-}
-
-.icon-btn.delete {
-  background: rgba(255,255,255,0.05);
-  color: var(--color-text-dim);
-}
-
-.icon-btn.delete:hover {
-  background: var(--color-error);
-  color: white;
-}
-
-/* Settings Button override */
-.settings-btn {
-  width: 100%; /* Fill the wrapper */
-  height: 100%;
-  background: rgba(255,255,255,0.1);
-  color: white;
-  position: relative;
-  z-index: 2;
-}
-
-.settings-btn.needs-attention {
-  animation: pulse 2s infinite;
-  box-shadow: 0 0 0 rgba(255, 152, 0, 0.4);
-  background: rgba(255, 152, 0, 0.2);
-  color: #ff9800;
-}
-
-.settings-btn:hover {
-  background: var(--color-primary);
-  transform: rotate(90deg);
-  color: white;
+  .saved-list li {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 </style>
