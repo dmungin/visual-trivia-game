@@ -30,33 +30,30 @@ A customizable, visual trivia game application built with Vue 3 and TypeScript. 
 
 ### Images
 
-#### Game Creation
+#### Entry Page
+<img width="2337" height="738" alt="image" src="https://github.com/user-attachments/assets/2a7fd4b5-5236-474c-ac16-5aa81eb93562" />
 
-<img width="537" height="674" alt="Image" src="https://github.com/user-attachments/assets/1b98e3e5-bae8-4a2a-b56f-b9ffd0e618f6" />
+####Search Setup
 
-#### API Keys Dialog
+<img width="586" height="600" alt="image" src="https://github.com/user-attachments/assets/d9a21f2d-09b6-4b5f-9317-ca8bcc81d74e" />
 
-<img width="520" height="540" alt="Image" src="https://github.com/user-attachments/assets/f815119d-6d92-4c2f-a853-152a42ddbc8a" />
 
 #### Image Curator
 
-<img width="1683" height="802" alt="Image" src="https://github.com/user-attachments/assets/2d954dcb-a79f-4578-849d-413ef212c770" />
-
-
-<img width="1660" height="897" alt="Image" src="https://github.com/user-attachments/assets/ed9489db-018a-4726-bd1e-2a64b5a964a6" />
+<img width="2325" height="1205" alt="image" src="https://github.com/user-attachments/assets/5d8e2d05-b5fc-4288-aae6-aaeff32ccdd4" />
 
 #### Round Assignment
 
-<img width="1859" height="882" alt="Image" src="https://github.com/user-attachments/assets/b58e9cd2-a11d-41f6-9fc0-8f2428bf4464" />
+<img width="2325" height="1205" alt="image" src="https://github.com/user-attachments/assets/b85705ee-3539-4d6c-9dbc-3ce1e308970e" />
 
 #### Game Board
-<img width="1876" height="784" alt="Image" src="https://github.com/user-attachments/assets/fa0bfbe7-4d5d-4193-a776-945fa78f2d40" />
+<img width="2325" height="1380" alt="image" src="https://github.com/user-attachments/assets/547f1623-e4ae-4df2-8b1c-75ab3f35704a" />
 
 #### Answer Board
-<img width="1857" height="898" alt="Image" src="https://github.com/user-attachments/assets/1c30e18b-f3ce-4e7f-9254-1f506f943cab" />
+<img width="2325" height="1380" alt="image" src="https://github.com/user-attachments/assets/e04401bf-5efd-4418-ba03-5ea0a107f789" />
 
 #### Printable Answer Key
-<img width="1850" height="824" alt="Image" src="https://github.com/user-attachments/assets/35912f4f-7868-4c4e-98d6-cea65285b7b3" />
+<img width="849" height="1380" alt="image" src="https://github.com/user-attachments/assets/90819cbf-2ef8-406d-9f34-bd91ffea6c05" />
 
 ## Tech Stack
 
